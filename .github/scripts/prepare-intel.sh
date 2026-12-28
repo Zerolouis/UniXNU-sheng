@@ -7,9 +7,14 @@ export HOMEBREW_NO_INSTALL_UPGRADE=1
 export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
 llvm="$(brew --prefix llvm@20)"
 test -x "$llvm/bin/llvm-objcopy"
-brew install dtc bison mtools lld@20
+brew install dtc bison mtools
+# lld@20 links against the runner's LLVM and zstd. Avoid upgrading the
+# entire CMake toolchain just to install this versioned linker.
+test -f "$llvm/lib/libLLVM.dylib"
+test -f "$(brew --prefix zstd)/lib/libzstd.dylib"
+brew install --ignore-dependencies --force-bottle lld@20 || brew install --ignore-dependencies lld@20
 lld="$(brew --prefix lld@20)"
-test -x "$lld/bin/lld-link"
+"$lld/bin/lld-link" --version
 
 # Device scripts use brew --prefix llvm and UniXNU searches the opt paths.
 for name in llvm lld; do
