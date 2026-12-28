@@ -889,6 +889,11 @@ next_action = ["Measure diagonal pointer cadence, charging at boot and keyboard/
 
 [[area.evidence]]
 kind = "source"
+reference = "package/KeyboardCover.cpp"
+result = "Use an explicit uint64_t zero for trackpad vendor and product IDs to select the numeric OSNumber overload on LP64 hosts. The WN8030 tests cover the modifier layout in both OS configurations."
+
+[[area.evidence]]
+kind = "source"
 reference = "scripts/build-gop-legacy-display-27.py"
 result = "The added xHCI interrupter define affects only the generated USB header. The keyboard objects and bindings are built as before."
 
@@ -2450,6 +2455,11 @@ findings = ["prepare-macos-install.py resolves UniXNU through board.toml and use
 completion = ["Each claimed milestone has a reproducible command, a matching source/image revision and an accessible result."]
 limits = ["Source references in this record describe implemented behavior. Host and device status require their respective evidence entries."]
 next_action = ["Add captured host or device evidence when repeating a checkpoint on a known image."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/check-aks-diag-export-host.py"
+result = "The host harness supplies caller UID and process name and checks the exact lastatus match, per-user defaults and boot argument overrides."
 
 [[area.evidence]]
 kind = "source"

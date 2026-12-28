@@ -258,6 +258,9 @@ extern struct sheng_aks_ring_entry native_aks_ring[SHENG_AKS_DIAG_RING];
 bool native_aks_state_enabled(void);
 uint32_t native_aks_lock_state(void);
 int native_aks_per_user_not_found(void);
+int native_aks_per_user_enabled(void);
+uint32_t native_aks_caller_uid(void);
+int native_aks_caller_is_lastatus(void);
 int native_aks_soft_screen_lock(void);
 void native_aks_opened(void);
 void native_aks_call(uint32_t selector, int32_t result);
@@ -273,6 +276,9 @@ static bool g_has_user_nf = false;
 static unsigned g_user_nf_val = 0;
 
 extern "C" int proc_selfpid(void) { return g_mock_pid; }
+static const char *g_mock_name = "lastatus";
+extern "C" void proc_selfname(char *buf, int size) { snprintf(buf, size, "%s", g_mock_name); }
+extern "C" unsigned kauth_getuid(void) { return 501; }
 extern "C" void stub_keyevents_init(void) __asm__("__GLOBAL__sub_I_NativeKeyStoreEvents.cpp");
 extern "C" void stub_keyevents_init(void) {}
 extern "C" class IOService *native_keyevents_allocate(void) { return nullptr; }
@@ -290,10 +296,16 @@ extern "C" bool PE_parse_boot_argn(const char *name, void *arg, int max_len) {
 }
 
 int main() {
+    assert(native_aks_caller_uid() == 501);
+    assert(native_aks_caller_is_lastatus());
+    g_mock_name = "lastatus-other";
+    assert(!native_aks_caller_is_lastatus());
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+    assert(native_aks_per_user_enabled() == 1);
     assert(native_aks_per_user_not_found() == 1);
     assert(native_aks_soft_screen_lock() == 1);
 #else
+    assert(native_aks_per_user_enabled() == 0);
     assert(native_aks_per_user_not_found() == 0);
     assert(native_aks_soft_screen_lock() == 0);
 #endif
@@ -370,11 +382,15 @@ int native_aks_soft_screen_lock(void);
 int native_aks_keybag_enabled(void);
 int native_aks_passcode_reset(void);
 int proc_selfpid(void) {{ return 1; }}
+void proc_selfname(char *buf, int size) {{ if (size > 0) buf[0] = 0; }}
+unsigned kauth_getuid(void) {{ return 501; }}
+int native_aks_per_user_enabled(void);
 void stub_keyevents_init(void) __asm__("__GLOBAL__sub_I_NativeKeyStoreEvents.cpp");
 void stub_keyevents_init(void) {{}}
 class IOService *native_keyevents_allocate(void) {{ return nullptr; }}
 bool PE_parse_boot_argn(const char *name, void *arg, int max_len) {{
     if ((strcmp(name, "aks-user-notfound") == 0 || strcmp(name, "aks-screen-lock") == 0 ||
+         strcmp(name, "aks-per-user") == 0 ||
          strcmp(name, "aks-keybag") == 0 || strcmp(name, "passcode-reset") == 0) && max_len >= 4) {{
         unsigned v = {arg_val}u;
         memcpy(arg, &v, 4);
@@ -385,6 +401,7 @@ bool PE_parse_boot_argn(const char *name, void *arg, int max_len) {{
 }}
 int main() {{
     assert(native_aks_per_user_not_found() == {expected});
+    assert(native_aks_per_user_enabled() == {expected});
     assert(native_aks_soft_screen_lock() == {expected});
     assert(native_aks_keybag_enabled() == {arg_val});
     assert(native_aks_passcode_reset() == {arg_val});
