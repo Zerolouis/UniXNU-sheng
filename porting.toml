@@ -1671,6 +1671,14 @@ result = "board.toml changed only in adt.product.string (product-soc-name); the 
 kind = "source"
 reference = "scripts/build-gop-legacy-display-27.py"
 result = "For macOS 27.3 builds links ShengVkbdDevice into the late display/input archive and runs R0 replacements on a private source copy; USB root policies and transport drivers are unchanged. The virtual keyboard advertises USB transport VID 0x0627 PID 0x0001 with CountryCode 0 and install.sh writes keyboardtype 1-1575-0=40 to avoid Keyboard Setup Assistant."
+
+[[area.evidence]]
+kind = "host"
+reference = "package/ShengBattery.cpp"
+revision = "24782415113d0cd690a10f93a8486c8001e4a348"
+command = "python3 scripts/check-log-formats.py && python3 scripts/check-battery-host.py && python3 scripts/check-charge-thermal-host.py"
+result = "Formatted SHENG_CT_TEMP_NONE (-2147483648) as v=none in the charge-thermal IOLog line; USB behavior is unchanged."
+
 [[area]]
 id = "network"
 status = "implemented"
@@ -2125,6 +2133,13 @@ reference = "package/ShengSleep.cpp"
 revision = "7c485ee60c0c84b1e1d18d5a2df44dba04babfef"
 command = "python3 scripts/check-sheng-sleep-host.py && python3 scripts/check-panel-power-host.py && python3 scripts/check-power-policy-host.py && python3 scripts/check-sheng-dp-host.py"
 result = "Packed 64-bit generation/lid-intent CAS state, WillSleep gSource reset, post-wake bare lid reconciliation, abortable panel power with SHENG_PANEL_ERR_ABORTED (-1000) and half-rail cleanup, and hidden weak fallbacks placed below sleepWake() pass ASan/UBSan host tests (sleep 498 C + 32 integration, panel power 222 C/C++ + 30 abort checks, power policy 8441/44, DP wiring 302 C/C++). Not run on hardware from this branch."
+
+[[area.evidence]]
+kind = "host"
+reference = "package/ShengBattery.cpp"
+revision = "24782415113d0cd690a10f93a8486c8001e4a348"
+command = "python3 scripts/check-log-formats.py && python3 scripts/check-battery-host.py && python3 scripts/check-charge-thermal-host.py"
+result = "Formatted SHENG_CT_TEMP_NONE (-2147483648) as v=none in the charge-thermal IOLog line; all battery and charge-thermal host checks pass."
 
 [[area]]
 id = "packaging"
