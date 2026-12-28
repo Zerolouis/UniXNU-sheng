@@ -751,6 +751,11 @@ next_action = ["Attach contact and orientation observations when firmware or geo
 
 [[area.evidence]]
 kind = "source"
+reference = "package/ButtonProbe.cpp"
+result = "The power button consumes a dark-display wake through key release. A locked, lit screen requests sleep on release and cancels the short-tap timer. The pinned key store uses the state-query fallback when the fast snapshot is unavailable."
+
+[[area.evidence]]
+kind = "source"
 reference = "package/TouchProbe.cpp"
 result = "The touch worker handles frame, wake, lid and charger events. GPIO 25 and the SPI engine interrupt must both attach for stage 4."
 
@@ -1661,6 +1666,11 @@ limits = ["Current-image device checks pending: cancellation/timeout completion,
 next_action = ["Complete the pending device checks and tune packet processing, scheduling and power from the measured results."]
 
 [[area.evidence]]
+kind = "source"
+reference = "package/WifiNet.cpp"
+result = "Wi-Fi reports RSSI bounds for auto-join and posts the scan cache update event after nonempty result iteration. The experimental build retains the v1.0.2 Ath12kWifi revision because the driver repository does not publish the gitlink from PR 323."
+
+[[area.evidence]]
 kind = "host"
 reference = "scripts/build-wifi-userspace.py"
 command = "python3 scripts/build-wifi-userspace.py OUT ios27"
@@ -1849,6 +1859,11 @@ findings = ["The macOS source-storage startup registers a PSCI SMC halt/restart 
 completion = ["Declared power controls and battery readings match observations; each claimed sleep/resume transition restores its dependent peripherals."]
 limits = ["Charge current stays at 2 A without fuel gauge and adapter authentication.", "A low-battery shutdown panics in vnode_rele_ext during unmount.", "Per-peripheral controls and battery publication have separate coverage from system suspend.", "The GPU governor changes level several times a second and spends most busy time at 680 MHz; its effect on frame times is not measured."]
 next_action = ["Measure PD/PPS and MiPPS input power, both charge pumps and battery temperature with the physical adapter and cable; compare the matching Linux and macOS captures."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/ShengBattmgr.c"
+result = "PR 323 selects OS 3.0 battery properties, uses the reported capacity before gauge fallback and updates charger handling. The old notification thresholds and keyboard property writes no longer match the host fixtures. Hardware compatibility is unverified."
 
 [[area.evidence]]
 kind = "source"
