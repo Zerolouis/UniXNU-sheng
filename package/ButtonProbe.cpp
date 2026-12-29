@@ -149,6 +149,20 @@ uint32_t pressed() {
     return mask;
 }
 
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+// native_legacy_panel_off only tracks the compositor's latest blank intent. After WindowServer disables the display,
+// lock-screen UI swaps can still be submitted and clear it back to 0 while the panel stays dark, so a power press
+// would be mistaken for a locked-with-panel-on press, swallowed, and turned into another sleepSystem(). Check the
+// live backlight BL_EN gate too, and only when BL_EN gating is enabled: the 0% slider remains enabled at a dim DBV,
+// so mask 0 means display-off/sleep (or lid closed), not brightness zero.
+bool displayAlreadyDark() {
+    if (&native_legacy_panel_off && __atomic_load_n(&native_legacy_panel_off, __ATOMIC_ACQUIRE) != 0u) return true;
+    if (&native_backlight_bl_en && __atomic_load_n(&native_backlight_bl_en[0], __ATOMIC_ACQUIRE) != 0u &&
+        __atomic_load_n(&native_backlight_bl_en[5], __ATOMIC_ACQUIRE) == 0u) return true;
+    return false;
+}
+#endif
+
 bool setup() {
     gArb.ee = 0;
     if (!mapWindow(gCore, kCore, 0x3000) || !mapWindow(gCnfg, kCnfg, 0x4000) || !mapWindow(gIntr, kIntr, 0x1000) || !mapWindow(gPdc, kPdc, 0x2000)) {
@@ -197,39 +211,21 @@ void buttonsThread(void *, wait_result_t) {
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
     // macOS loginwindow ignores a power button press shorter than its 350 ms debounce; hold a brief tap to 420 ms so a short press sleeps.
     uint64_t powerHoldUntil = 0, powerHoldDelta = 0;
-    bool wakeOnly = false;
+    bool powerKeyWakesDisplay = false;
     bool powerSleepDue = false;   // short tap released: request system sleep ourselves after the hold
     nanoseconds_to_absolutetime(420ull * NSEC_PER_MSEC, &powerHoldDelta);
     // loginwindow disables hotkeys while the lock screen is up and ignores the power key event as a locked-screen poweroff.
-    // When the keybag is locked and the panel is still on, sleep on release directly; with the panel off keep the HID path so
-    // the power key wakes the display.
+    // When the keybag is locked and the panel is still on, sleep on release. Consume a dark-panel wake through release.
     bool physicalPowerDown = false;
     bool lockScreenPowerSleep = false;
 #endif
     for (;;) {
         uint32_t mask = pressed();
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-        // Snapshot before HID delivery. Display-only sleep need not run the platform wake hook.
-        const bool dark = (&native_legacy_panel_off &&
-            __atomic_load_n(&native_legacy_panel_off, __ATOMIC_ACQUIRE)) ||
-            (native_backlight_bl_en && native_backlight_bl_en[0] && !native_backlight_bl_en[5]);
         const bool physicalPower = (mask & kReportPower) != 0;
         const bool physicalPowerPressed = physicalPower && !physicalPowerDown;
         const bool physicalPowerReleased = !physicalPower && physicalPowerDown;
         physicalPowerDown = physicalPower;
-        if (physicalPowerPressed && dark &&
-            !__atomic_load_n(&gSwallowPower, __ATOMIC_ACQUIRE)) {
-            wakeOnly = true;
-            __atomic_store_n(&gWakeUserActive, 1, __ATOMIC_RELEASE);
-            IOLog("sheng buttons: display wake only\n");
-        }
-        if (wakeOnly) {
-            lockScreenPowerSleep = false;
-            mask &= ~kReportPower;
-            powerSleepDue = false;
-            powerHoldUntil = 0;
-            if (!physicalPower) wakeOnly = false;
-        }
         if (__atomic_exchange_n(&gWakeUserActive, 0, __ATOMIC_ACQ_REL)) {
             if (IOPMrootDomain *root = IOService::getPMRootDomain()) root->requestUserActive(root, "sheng power key");
         }
@@ -241,31 +237,39 @@ void buttonsThread(void *, wait_result_t) {
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
             powerHoldUntil = 0;
             lockScreenPowerSleep = false;
+            powerKeyWakesDisplay = false;
             powerSleepDue = false;
 #endif
         }
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
         if (!swallow) {
-            if (physicalPowerPressed && !dark && !wakeOnly) {
-                bool locked = false;
-                if (&native_aks_keybag_locked_fast) locked = native_aks_keybag_locked_fast() != 0;
-                else if (&native_aks_query_keybag_state) native_aks_query_keybag_state(nullptr, &locked, nullptr, nullptr);
-                if (locked) {
-                    lockScreenPowerSleep = true;
-                    powerHoldUntil = 0;
-                    powerSleepDue = false;
+            if (physicalPowerPressed) {
+                powerSleepDue = false;
+                powerHoldUntil = 0;
+                if (displayAlreadyDark()) {
+                    // The panel is already off: this press must wake the display, never enter another sleep.
+                    powerKeyWakesDisplay = true;
+                    if (IOPMrootDomain *root = IOService::getPMRootDomain()) root->requestUserActive(root, "sheng power key");
+                } else {
+                    bool locked = false;
+                    if (&native_aks_keybag_locked_fast) locked = native_aks_keybag_locked_fast() != 0;
+                    else if (&native_aks_query_keybag_state) native_aks_query_keybag_state(nullptr, &locked, nullptr, nullptr);
+                    if (locked) lockScreenPowerSleep = true;
                 }
             }
-            if (lockScreenPowerSleep) mask &= ~kReportPower;
-            if (physicalPowerReleased && lockScreenPowerSleep) {
-                lockScreenPowerSleep = false;
-                if (!dark) {
-                    if (IOPMrootDomain *root = IOService::getPMRootDomain()) (void)root->sleepSystem();
+            if (lockScreenPowerSleep || powerKeyWakesDisplay) mask &= ~kReportPower;
+            if (physicalPowerReleased) {
+                if (lockScreenPowerSleep) {
+                    lockScreenPowerSleep = false;
+                    if (!displayAlreadyDark()) {
+                        if (IOPMrootDomain *root = IOService::getPMRootDomain()) (void)root->sleepSystem();
+                    }
                 }
+                powerKeyWakesDisplay = false;
             }
         }
         const uint64_t nowAbs = mach_absolute_time();
-        if (!swallow && !wakeOnly && !lockScreenPowerSleep) {
+        if (!swallow && !powerKeyWakesDisplay && !lockScreenPowerSleep) {
             if ((mask & kReportPower) && !(last & kReportPower)) {
                 powerSleepDue = false;
                 powerHoldUntil = nowAbs + powerHoldDelta;
@@ -288,7 +292,7 @@ void buttonsThread(void *, wait_result_t) {
         // clear this fallback so their release cannot issue a second sleep request.
         if (powerSleepDue && !(mask & kReportPower)) {
             powerSleepDue = false;
-            if (!dark && !physicalPower) {
+            if (!physicalPower && !displayAlreadyDark()) {
                 if (IOPMrootDomain *root = IOService::getPMRootDomain()) {
                     const auto result = root->sleepSystem();
                     IOLog("sheng buttons: short press sleep result=0x%x\n", (unsigned)result);
