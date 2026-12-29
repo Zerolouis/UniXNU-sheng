@@ -79,6 +79,8 @@ extern "C" {volatile int32_t native_battery_raw[10];}
 // level, [11] charge current mA, [12] adapter watts, [13] flags: bits 0..4 (cell1 auth, cell2 auth, PD auth, input suspend, smart_chg != 0)
 // with valid bits 8..12, bits 16..23 charge_limit_pct, bit 24 smart_chg active, bit 25 faulted, bits 26..27 smart_chg_mode, bits 28..31
 // BmSmartChg read-back low nibble; [14] limit sets | tries << 8 | port type << 16, [15] last limit result
+extern "C" uint8_t native_adsp_metadata_sha256[32] __attribute__((weak_import));
+extern "C" {volatile int32_t native_keyboard_charge_stats[6];}
 extern "C" {volatile int32_t native_charger_stats[16];}
 extern "C" {volatile int32_t native_charger_auth_stats[32];}
 // Charging thermal controller telemetry (ShengAdc5Gen3.h + ShengChargeThermal.h):
@@ -727,6 +729,12 @@ class ShengBattery : public IOPMPowerSource {
         native_charger_stats[13] = (int32_t)flags;
         native_charger_stats[14] = (int32_t)(bm.limit_sets | bm.limit_tries << 8 | (uint32_t)(bm.limit_port & 0xff) << 16);
         native_charger_stats[15] = bm.limit_result;
+        native_keyboard_charge_stats[0] = bm.keyboard_property;
+        native_keyboard_charge_stats[1] = bm.keyboard_wanted;
+        native_keyboard_charge_stats[2] = bm.keyboard_acked;
+        native_keyboard_charge_stats[3] = (int32_t)bm.keyboard_sets;
+        native_keyboard_charge_stats[4] = bm.keyboard_result;
+        native_keyboard_charge_stats[5] = bm.keyboard_tries;
     }
     void publish() {
         syncChargeLimit();
@@ -983,6 +991,7 @@ class ShengBattery : public IOPMPowerSource {
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
                 self->ensureSleepInterest();
 #endif
+                sheng_battmgr_select_keyboard(&self->bm, native_adsp_metadata_sha256);
                 const int attached = __atomic_load_n(&gKeyboardAttached, __ATOMIC_ACQUIRE);
                 if (attached >= 0) sheng_battmgr_keyboard(&self->bm, attached);
                 self->syncChargeLimit();

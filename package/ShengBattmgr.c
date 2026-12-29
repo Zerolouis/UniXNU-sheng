@@ -83,14 +83,31 @@ void sheng_battmgr_init(ShengBattmgr *b)
     b->thermal_wanted = b->thermal_acked = b->thermal_in_flight = -1;
 }
 
-/* Record the keyboard state locally only: the board's property table shifted left, so the old 0xe4 (228)
- * write now fails -514 in pmic_glink every cycle; latching wanted == acked keeps it out of the GLINK queue. */
+/* qti_set_keyboard_plugin uses 0xe4 on CN 3.0.306, whereas the OS1 module in upstream #195
+ * uses 0xdc. Never probe a candidate ID with a write. Match the ADSP metadata (adsp.b00 + adsp.b58). */
+void sheng_battmgr_select_keyboard(ShengBattmgr *b, const uint8_t metadata_sha256[32])
+{
+    static const uint8_t cn306[32] = {
+        0x60, 0x43, 0xbd, 0xd2, 0x8b, 0x70, 0x00, 0xa5,
+        0xb2, 0x0d, 0x76, 0x23, 0x5f, 0x1f, 0x54, 0x4f,
+        0x9c, 0x93, 0x9a, 0x6e, 0x97, 0x1f, 0xfc, 0xb9,
+        0xbd, 0x18, 0x7c, 0x95, 0xc5, 0x0d, 0x0a, 0xe4
+    };
+    b->keyboard_property = 0;
+    if (!metadata_sha256) return;
+    for (unsigned i = 0; i < sizeof cn306; ++i)
+        if (metadata_sha256[i] != cn306[i]) return;
+    b->keyboard_property = SHENG_BATTMGR_KEYBOARD_PLUGIN;
+}
+
 void sheng_battmgr_keyboard(ShengBattmgr *b, int attached)
 {
+    if (attached < 0) return;
     attached = attached != 0;
+    if (b->keyboard_wanted == attached) return;
     b->keyboard_wanted = (int8_t)attached;
-    b->keyboard_acked = (int8_t)attached;
     b->keyboard_tries = 0;
+    sheng_battmgr_refresh(b, 0);
 }
 
 void sheng_battmgr_set_charge_limit(ShengBattmgr *b, uint32_t limit_pct)
@@ -216,10 +233,10 @@ void sheng_battmgr_refresh(ShengBattmgr *b, int slow)
 uint32_t sheng_battmgr_next(ShengBattmgr *b, uint8_t out[SHENG_BATTMGR_REQUEST_BYTES])
 {
     if (sheng_battmgr_busy(b)) return 0;
-    if (b->keyboard_wanted >= 0 && b->keyboard_wanted != b->keyboard_acked && b->keyboard_tries < 3) {
+    if (b->keyboard_property && b->keyboard_wanted >= 0 && b->keyboard_wanted != b->keyboard_acked && b->keyboard_tries < 3) {
         header(out, SHENG_BATTMGR_OP_BOARD_SET);
         put32(out + 12, 0);
-        put32(out + 16, SHENG_BATTMGR_KEYBOARD_PLUGIN);
+        put32(out + 16, b->keyboard_property);
         put32(out + 20, (uint32_t)b->keyboard_wanted);
         b->keyboard_in_flight = b->keyboard_wanted;
         b->keyboard_acked = -1;  /* after a timeout the firmware may still have applied this write */
@@ -501,14 +518,17 @@ int sheng_battmgr_receive(ShengBattmgr *b, const uint8_t *data, uint32_t length)
     if (opcode == SHENG_BATTMGR_OP_BOARD_SET) {
         if (length < 24) {b->ignored++; return BmIgnored;}
         const uint32_t prop = le32(data + 12);
-        if (prop == SHENG_BATTMGR_KEYBOARD_PLUGIN) {
+        if (b->keyboard_property && prop == b->keyboard_property) {
             if (b->keyboard_in_flight < 0) {b->ignored++; return BmIgnored;}
             b->keyboard_result = (int32_t)le32(data + 20);
             if (!b->keyboard_result) {
                 b->keyboard_acked = b->keyboard_in_flight;
                 b->keyboard_sets++;
                 sheng_battmgr_refresh(b, 0);
-            } else b->errors++;
+            } else {
+                b->errors++;
+                if (b->keyboard_result == -514) b->keyboard_property = 0; /* rejected, stop until channel reopen */
+            }
             b->keyboard_in_flight = -1;
             return BmAnswer;
         }

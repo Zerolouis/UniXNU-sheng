@@ -343,6 +343,8 @@ SYSCTL_PROC(_kern, OID_AUTO, unixnu_fp_calls, CTLTYPE_STRING | CTLFLAG_RD | CTLF
 // Read with `sysctl -n kern.unixnu_charger_diag`.
 extern volatile int32_t native_battery_stats[16] __attribute__((weak_import));
 extern volatile int32_t native_battery_raw[10] __attribute__((weak_import));
+extern volatile int32_t native_keyboard_charge_stats[6] __attribute__((weak_import));
+extern uint8_t native_adsp_metadata_sha256[32] __attribute__((weak_import));
 extern volatile int32_t native_charger_stats[16] __attribute__((weak_import));
 extern volatile int32_t native_charger_auth_stats[32] __attribute__((weak_import));
 extern volatile int32_t native_charge_thermal_stats[16] __attribute__((weak_import));
@@ -375,6 +377,15 @@ static int unixnu_charger_diag SYSCTL_HANDLER_ARGS {
     const volatile int32_t *c = native_charger_stats;
     int n = snprintf(text + at, sizeof text - at, f_chg,
                      c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12], c[13], c[14], c[15]);
+    if (n > 0) at += (size_t)n < sizeof text - at ? (size_t)n : sizeof text - at - 1;
+  }
+  if (&native_keyboard_charge_stats && &native_adsp_metadata_sha256) {
+    static const char f_cover[] BDE_DC =
+      "charger-cover: adsp=%02x%02x%02x%02x prop=%x wanted=%d ack=%d sets=%d result=%d tries=%d\n";
+    const volatile int32_t *k = native_keyboard_charge_stats;
+    const uint8_t *h = native_adsp_metadata_sha256;
+    int n = snprintf(text + at, sizeof text - at, f_cover,
+                     h[0], h[1], h[2], h[3], k[0], k[1], k[2], k[3], k[4], k[5]);
     if (n > 0) at += (size_t)n < sizeof text - at ? (size_t)n : sizeof text - at - 1;
   }
   if (&native_charger_auth_stats) {

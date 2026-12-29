@@ -21,6 +21,7 @@
 #include <kern/thread.h>
 #include <sys/errno.h>
 #include <pexpert/pexpert.h>
+#include <libkern/crypto/sha2.h>
 extern "C" {
 #include "QcomGlink.h"
 #include "QcomMdt.h"
@@ -43,7 +44,7 @@ extern "C" int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint3
 // link bits << 8, [6] RSC DRV id, [7] adsp.mbn KiB, [8] ms from the start call to "ready", [9] GLINK messages in, [10] out, [11] channels
 // up (bit per client) | version agreed << 14 | link broken << 15, [12] channel opens nobody serves, [13] last SCM x0, [14] its x1,
 // [15] votes: lcx index | lmx index << 8 | RSC done interrupts << 16
-extern "C" {volatile int32_t native_adsp_stats[16]; char native_adsp_text[96];}
+extern "C" {volatile int32_t native_adsp_stats[16]; char native_adsp_text[96]; uint8_t native_adsp_metadata_sha256[32];}
 
 namespace {
 enum Stage {
@@ -328,6 +329,13 @@ int authenticateHeader(Image &image, uint32_t pas, uint64_t base) {
     if (!image.meta || image.meta->prepare() != kIOReturnSuccess) return -12;
     uint8_t *va = static_cast<uint8_t *>(image.meta->getBytesNoCopy());
     if (qcom_mdt_metadata(&image.mdt, fileRead, image.file, va, bytes)) return -5;
+    // Identify the loaded ADSP independently of the OS image and the boot slot.
+    if (pas == kPasAdsp) {
+        SHA256_CTX hash;
+        SHA256_Init(&hash);
+        SHA256_Update(&hash, va, bytes);
+        SHA256_Final(native_adsp_metadata_sha256, &hash);
+    }
     cleanToPoc(va, bytes);
     const uint64_t phys = image.meta->getPhysicalSegment(0, nullptr, kIOMemoryMapperNone);
     if (!scmOk(scm(QCOM_SCM_PAS_INIT_IMAGE, qcom_scm_args(2, QCOM_SCM_VAL, QCOM_SCM_RW, 0), pas, phys, 0))) return -1;

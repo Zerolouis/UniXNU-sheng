@@ -37,7 +37,7 @@ extern "C" {
 #define SHENG_SMART_CHG_NAV_DISABLE 0x02u
 #define SHENG_SMART_CHG_GLOBAL_ENABLE 0x11u
 #define SHENG_SMART_CHG_GLOBAL_DISABLE 0x10u
-#define SHENG_BATTMGR_KEYBOARD_PLUGIN 0xe4u
+#define SHENG_BATTMGR_KEYBOARD_PLUGIN 0xe4u  /* sheng OS3.0.306.0.WNXCNXM only */
 #define SHENG_BATTMGR_REQUEST_BYTES 24u
 #define SHENG_BATTMGR_ENABLE_BYTES 28u
 #define SHENG_BATTMGR_CHARGE_LIMIT_MIN 60u
@@ -76,7 +76,7 @@ typedef struct {
     uint32_t limit_due, limit_in_flight, limit_tries, limit_sets;
     int32_t limit_result;
     int8_t keyboard_wanted, keyboard_acked, keyboard_in_flight; /* -1 unknown/none, 0 detached, 1 attached */
-    uint8_t keyboard_tries;
+    uint8_t keyboard_tries, keyboard_property; /* zero property disables writes on unknown firmware */
     uint32_t keyboard_sets;
     int32_t keyboard_result;
     /* Opt-in hardware bypass charge limit (0 disabled/default, 60..95 %) via OP_BOARD_SET 0x70 (XM_PROP_SMART_CHG). */
@@ -138,6 +138,8 @@ enum {BmAcDebounceStable = 0, BmAcDebouncePending = 1};
 enum {BmIgnored = 0, BmAnswer = 1, BmCycleDone = 2, BmNotified = 3, BmEnabled = 4};
 
 void sheng_battmgr_init(ShengBattmgr *b);
+/* Select once on channel open, before replaying the physical state. */
+void sheng_battmgr_select_keyboard(ShengBattmgr *b, const uint8_t metadata_sha256[32]);
 /* Queue the latest cover state. Calls are serialized by the battery work loop. */
 void sheng_battmgr_keyboard(ShengBattmgr *b, int attached);
 /* Configure opt-in hardware bypass charge limit: 0 disables (two-stage clear on 0x70); 60..95 enables. */
